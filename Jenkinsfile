@@ -20,5 +20,10 @@ pipeline {
                 sh "go build -o myapp main.go"
             }
         }
+	stage('Deploy') {
+	    steps {
+	        sh 'scp main laborant@target:~'
+	    }
+	}
     }
 }
