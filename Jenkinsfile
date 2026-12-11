@@ -18,6 +18,12 @@ pipeline {
         stage('Build') {
             steps {
                 sh "go build -o main main.go"
+		sh "docker build -t registry.iximiuz.com/test-go ."
+            }
+        }
+	stage('Push') {
+            steps {
+                sh "docker push registry.iximiuz.com/test-go"
             }
         }
 	stage('Deploy') {
