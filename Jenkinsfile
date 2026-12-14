@@ -1,41 +1,56 @@
 pipeline {
     agent any
-
     tools {
         go "1.27.3"
     }
-
-    triggers {
-        pollSCM('H/5 * * * *')
+    environment {
+        DOCKER_REPO = "docker.io/lenghort/cs406-app"
+        IMAGE_TAG   = "${DOCKER_REPO}:${BUILD_NUMBER}"
     }
-
     stages {
         stage('Test') {
             steps {
-                sh "go test ./..."
+                sh 'go test ./...'
             }
         }
-        stage('Build') {
+        stage('Build Image') {
             steps {
-                sh "go build -o main main.go"
-		sh "docker build -t registry.iximiuz.com/test-go ."
+                sh 'docker build -t "$IMAGE_TAG" .'
             }
         }
-	stage('Push') {
+        stage('Push Image') {
             steps {
-                sh "docker push registry.iximiuz.com/test-go"
+                withCredentials([usernamePassword(
+                    credentialsId: 'dockerhub',
+                    usernameVariable: 'HUB_USER',
+                    passwordVariable: 'HUB_TOKEN'
+                )]) {
+                    sh '''
+                        set +x
+                        printf '%s' "$HUB_TOKEN" | docker login --username "$HUB_USER" --password-stdin
+                        docker push "$IMAGE_TAG"
+                        docker logout
+                    '''
+                }
             }
         }
-	stage('Deploy') {
-	    steps {
-	        withCredentials([sshUserPrivateKey(
-			credentialsId: 'target-ssh',
-			keyFileVariable: 'SSH_KEY',
-			usernameVariable: 'SSH_USER'
-		)]) {
-			sh 'ansible-playbook -i hosts.ini --private-key=$SSH_KEY --user=$SSH_USER playbook.yml'
-		}
-	    }
-	}
+        stage('Deploy') {
+            steps {
+                withCredentials([sshUserPrivateKey(
+                    credentialsId: 'target-ssh',
+                    keyFileVariable: 'SSH_KEY',
+                    usernameVariable: 'SSH_USER'
+                )]) {
+                    sh '''
+                        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
+                            -i "$SSH_KEY" "${SSH_USER}@docker" "
+                                docker pull ${IMAGE_TAG} &&
+                                docker rm -f cs406-app 2>/dev/null || true &&
+                                docker run -d --name cs406-app -p 4444:4444 ${IMAGE_TAG}
+                            "
+                    '''
+                }
+            }
+        }
     }
 }
