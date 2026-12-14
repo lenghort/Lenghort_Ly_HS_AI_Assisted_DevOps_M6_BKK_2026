@@ -10,6 +10,13 @@ spec:
       image: docker.io/lenghort/cs406-app:latest
       ports:
         - containerPort: 4444
+      resources:
+        requests:
+          memory: "64Mi"
+          cpu: "100m"
+        limits:
+          memory: "128Mi"
+          cpu: "250m"
       livenessProbe:
         httpGet:
           path: /
