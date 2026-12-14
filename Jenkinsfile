@@ -1,56 +1,61 @@
 pipeline {
     agent any
+
     tools {
-        go "1.27.3"
+        go '1.27.3'
     }
+
     environment {
-        DOCKER_REPO = "docker.io/lenghort/cs406-app"
-        IMAGE_TAG   = "${DOCKER_REPO}:${BUILD_NUMBER}"
+        IMAGE_NAME = "docker.io/lenghort/cs406-app"
+        IMAGE_TAG  = "${BUILD_NUMBER}"
     }
+
     stages {
         stage('Test') {
             steps {
                 sh 'go test ./...'
             }
         }
+
         stage('Build Image') {
             steps {
-                sh 'docker build -t "$IMAGE_TAG" .'
+                sh "docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ."
             }
         }
+
         stage('Push Image') {
             steps {
                 withCredentials([usernamePassword(
                     credentialsId: 'dockerhub',
-                    usernameVariable: 'HUB_USER',
-                    passwordVariable: 'HUB_TOKEN'
+                    usernameVariable: 'DOCKER_USER',
+                    passwordVariable: 'DOCKER_PASS'
                 )]) {
-                    sh '''
-                        set +x
-                        printf '%s' "$HUB_TOKEN" | docker login --username "$HUB_USER" --password-stdin
-                        docker push "$IMAGE_TAG"
-                        docker logout
-                    '''
+                    sh 'echo "$DOCKER_PASS" | docker login -u "$DOCKER_USER" --password-stdin'
+                    sh "docker push ${IMAGE_NAME}:${IMAGE_TAG}"
                 }
             }
         }
-        stage('Deploy') {
+
+        stage('Deploy to Kubernetes') {
             steps {
-                withCredentials([sshUserPrivateKey(
-                    credentialsId: 'target-ssh',
-                    keyFileVariable: 'SSH_KEY',
-                    usernameVariable: 'SSH_USER'
-                )]) {
-                    sh '''
-                        ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o IdentitiesOnly=yes \
-                            -i "$SSH_KEY" "${SSH_USER}@docker" "
-                                docker pull ${IMAGE_TAG} &&
-                                docker rm -f cs406-app 2>/dev/null || true &&
-                                docker run -d --name cs406-app -p 4444:4444 ${IMAGE_TAG}
-                            "
-                    '''
+                withKubeConfig(
+                    credentialsId: 'k8s-token',
+                    serverUrl: 'https://kubernetes:6443'
+                ) {
+                    sh """
+                        sed -i 's|docker.io/lenghort/cs406-app:[^[:space:]]*|${IMAGE_NAME}:${IMAGE_TAG}|g' pod.yaml
+                        kubectl delete pod myapp --ignore-not-found=true
+                        kubectl apply -f pod.yaml
+                        kubectl wait --for=condition=Ready pod/myapp --timeout=120s
+                    """
                 }
             }
+        }
+    }
+
+    post {
+        always {
+            sh 'docker logout || true'
         }
     }
 }
