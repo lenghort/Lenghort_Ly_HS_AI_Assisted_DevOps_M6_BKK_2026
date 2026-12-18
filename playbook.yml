@@ -1,30 +1,44 @@
 - hosts: all
   tasks:
-    - name: Copy the artifact
-      copy:
-        src: main
-        dest: /home/laborant/main
+    - name: Create app directory
+      file:
+        path: /home/laborant/myapp
+        state: directory
+        owner: laborant
+        group: laborant
         mode: '0755'
-      notify: Restart main.service
 
-    - name: Create a unit file
+    - name: Copy index.js
+      copy:
+        src: index.js
+        dest: /home/laborant/myapp/index.js
+        mode: '0644'
+      notify: Restart myapp.service
+
+    - name: Copy node_modules
+      copy:
+        src: node_modules
+        dest: /home/laborant/myapp/
+      notify: Restart myapp.service
+
+    - name: Create systemd unit file
       become: True
       copy:
-        src: main.service
-        dest: /etc/systemd/system/main.service
-      notify: Restart main.service
+        src: myapp.service
+        dest: /etc/systemd/system/myapp.service
+      notify: Restart myapp.service
 
-    - name: Ensure the service is running
+    - name: Ensure myapp.service is running
       become: True
       ansible.builtin.systemd:
-        name: main.service
+        name: myapp.service
         daemon_reload: true
         state: started
         enabled: true
 
   handlers:
-    - name: Restart main.service
+    - name: Restart myapp.service
       become: True
       ansible.builtin.systemd:
-        name: main.service
+        name: myapp.service
         state: restarted

@@ -1,19 +1,21 @@
 pipeline {
     agent any
 
-    tools {
-        go '1.27.3'
-    }
-
     environment {
         IMAGE_NAME = "docker.io/lenghort/cs406-app"
         IMAGE_TAG  = "${BUILD_NUMBER}"
     }
 
     stages {
+        stage('Install') {
+            steps {
+                sh 'npm install express'
+            }
+        }
+
         stage('Test') {
             steps {
-                sh 'go test ./...'
+                sh 'node --test'
             }
         }
 
@@ -36,6 +38,24 @@ pipeline {
             }
         }
 
+        stage('Deploy to Target (systemd)') {
+            steps {
+                sh 'ansible-playbook -i hosts.ini playbook.yml'
+            }
+        }
+
+        stage('Deploy to Docker VM') {
+            steps {
+                sh """
+                    ssh -o StrictHostKeyChecking=no laborant@docker "
+                        docker pull ${IMAGE_NAME}:${IMAGE_TAG} &&
+                        docker rm -f myapp || true &&
+                        docker run -d --name myapp --restart unless-stopped -p 4444:4444 ${IMAGE_NAME}:${IMAGE_TAG}
+                    "
+                """
+            }
+        }
+
         stage('Deploy to Kubernetes') {
             steps {
                 withKubeConfig(
@@ -43,10 +63,10 @@ pipeline {
                     serverUrl: 'https://kubernetes:6443'
                 ) {
                     sh """
-                        sed -i 's|docker.io/lenghort/cs406-app:[^[:space:]]*|${IMAGE_NAME}:${IMAGE_TAG}|g' pod.yaml
+                        sed -i 's|docker.io/lenghort/cs406-app:[^[:space:]]*|${IMAGE_NAME}:${IMAGE_TAG}|g' k8s.yaml
                         kubectl delete pod myapp --ignore-not-found=true
-                        kubectl apply -f pod.yaml
-                        kubectl wait --for=condition=Ready pod/myapp --timeout=120s
+                        kubectl apply -f k8s.yaml
+                        kubectl rollout status deployment/myapp --timeout=120s
                     """
                 }
             }
