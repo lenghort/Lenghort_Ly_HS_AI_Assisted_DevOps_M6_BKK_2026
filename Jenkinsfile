@@ -40,7 +40,7 @@ pipeline {
 
         stage('Deploy to Target (systemd)') {
             steps {
-                sh 'ansible-playbook -i hosts.ini playbook.yml'
+                sh 'ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i hosts.ini playbook.yml'
             }
         }
 
