@@ -40,7 +40,7 @@ pipeline {
 
         stage('Deploy to Target (systemd)') {
             steps {
-                sh 'ANSIBLE_HOST_KEY_CHECKING=False ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i hosts.ini playbook.yml'
+                sh 'ANSIBLE_HOST_KEY_CHECKING=False ansible-playbook -i hosts.ini playbook.yml'
             }
         }
 
@@ -58,15 +58,12 @@ pipeline {
 
         stage('Deploy to Kubernetes') {
             steps {
-                withKubeConfig(
-                    credentialsId: 'k8s-token',
-                    serverUrl: 'https://kubernetes:6443'
-                ) {
+                withCredentials([string(credentialsId: 'k8s-token', variable: 'K8S_TOKEN')]) {
                     sh """
                         sed -i 's|docker.io/lenghort/cs406-app:[^[:space:]]*|${IMAGE_NAME}:${IMAGE_TAG}|g' k8s.yaml
-                        kubectl delete pod myapp --ignore-not-found=true
-                        kubectl apply -f k8s.yaml
-                        kubectl rollout status deployment/myapp --timeout=120s
+                        kubectl --server=https://kubernetes:6443 --insecure-skip-tls-verify=true --token="\$K8S_TOKEN" delete pod myapp --ignore-not-found=true
+                        kubectl --server=https://kubernetes:6443 --insecure-skip-tls-verify=true --token="\$K8S_TOKEN" apply -f k8s.yaml
+                        kubectl --server=https://kubernetes:6443 --insecure-skip-tls-verify=true --token="\$K8S_TOKEN" rollout status deployment/myapp --timeout=120s
                     """
                 }
             }
